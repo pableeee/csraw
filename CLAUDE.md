@@ -44,9 +44,12 @@ Consumers that are not public are not named in this repository. When the checkou
 under a workspace with its own `CLAUDE.md` one level up, that file lists every consumer
 (its section on cross-tool contracts).
 
-Go consumers resolve the module through `replace github.com/pable/csraw => ../csraw`, so
-they build against whatever is checked out here, and their CI checks this repository out
-next to them.
+The module path is `github.com/pableeee/csraw` and its versions are git tags. Consumers
+that still have `replace github.com/pable/csraw => ../csraw` build against whatever is
+checked out here, and their CI checks this repository out next to them.
+
+After merging a change that consumers need, tag it (`v0.x.y`: a new minor version when
+the API or the format changes, a patch otherwise) and update their `go.mod`.
 
 ## Changing the format
 
