@@ -233,6 +233,28 @@ func TestArchiveMatch(t *testing.T) {
 	}
 }
 
+// TestReadDamagedStream checks that Read, which decodes every stream, turns the
+// panics of the parquet library into an error that names the stream.
+func TestReadDamagedStream(t *testing.T) {
+	good, err := Open(bytes.NewReader(archiveBytes(t, newSyntheticMatch())))
+	if err != nil {
+		t.Fatal(err)
+	}
+	data := good.files[StreamKills]
+	footer := bytes.Clone(data)
+	clear(footer[len(footer)-100 : len(footer)-8])
+	for name, bad := range map[string][]byte{
+		"not parquet":    []byte("not parquet at all"),
+		"cut short":      data[:len(data)/2],
+		"damaged footer": footer,
+	} {
+		m, err := Read(bytes.NewReader(rawArchive(t, headerJSON(t, Version), map[string][]byte{StreamKills: bad})))
+		if m != nil || err == nil || !strings.Contains(err.Error(), StreamKills) {
+			t.Errorf("%s: %v, %v", name, m, err)
+		}
+	}
+}
+
 func TestHeaderLookups(t *testing.T) {
 	h := minimalHeader()
 	if got := h.Weapon(7); got != "ak47" {

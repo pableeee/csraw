@@ -81,10 +81,10 @@ func (a *Archive) Has(stream string) bool {
 
 // Match decodes every stream the archive holds into the row types of this
 // package. Streams that are absent, or that Open was told not to keep, are
-// nil. Unlike Read, a damaged stream gives an error and never a panic.
+// nil. A damaged stream gives an error and never a panic.
 func (a *Archive) Match() (*Match, error) {
 	m := &Match{Header: a.Header}
-	if err := decodeStreams(a.files, m, true); err != nil {
+	if err := decodeStreams(a.files, m); err != nil {
 		return nil, err
 	}
 	return m, nil
@@ -97,5 +97,5 @@ func (a *Archive) Match() (*Match, error) {
 // value. An absent or empty stream gives nil rows and no error; use Has to
 // tell the two apart. A damaged stream gives an error.
 func Rows[T any](a *Archive, name string) ([]T, error) {
-	return stream[T](a.files, name, true)
+	return readStream[T](a.files, name)
 }

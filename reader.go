@@ -14,6 +14,9 @@ import (
 // Read decodes a .csraw2.tar archive from r into a Match. The archive is
 // fully buffered in memory; per-match payload is small enough (a few MB)
 // that streaming each parquet stream individually buys little.
+//
+// A damaged stream gives an error and never a panic, so that one bad file does
+// not end a program that is reading many.
 func Read(r io.Reader) (*Match, error) {
 	files, err := readArchive(r, nil)
 	if err != nil {
@@ -85,56 +88,55 @@ func decodeMatch(files map[string][]byte) (*Match, error) {
 	if err := decodeHeader(files, &m.Header); err != nil {
 		return nil, err
 	}
-	if err := decodeStreams(files, m, false); err != nil {
+	if err := decodeStreams(files, m); err != nil {
 		return nil, err
 	}
 	return m, nil
 }
 
-// decodeStreams fills the row slices of m from the streams in files. With
-// safe, a stream that makes the parquet library panic is an error instead.
-func decodeStreams(files map[string][]byte, m *Match, safe bool) error {
+// decodeStreams fills the row slices of m from the streams in files.
+func decodeStreams(files map[string][]byte, m *Match) error {
 	var err error
-	if m.Kills, err = stream[Kill](files, StreamKills, safe); err != nil {
+	if m.Kills, err = readStream[Kill](files, StreamKills); err != nil {
 		return err
 	}
-	if m.Damages, err = stream[Damage](files, StreamDamages, safe); err != nil {
+	if m.Damages, err = readStream[Damage](files, StreamDamages); err != nil {
 		return err
 	}
-	if m.WeaponFires, err = stream[WeaponFire](files, StreamWeaponFires, safe); err != nil {
+	if m.WeaponFires, err = readStream[WeaponFire](files, StreamWeaponFires); err != nil {
 		return err
 	}
-	if m.Flashes, err = stream[Flash](files, StreamFlashes, safe); err != nil {
+	if m.Flashes, err = readStream[Flash](files, StreamFlashes); err != nil {
 		return err
 	}
-	if m.FirstSights, err = stream[FirstSight](files, StreamFirstSights, safe); err != nil {
+	if m.FirstSights, err = readStream[FirstSight](files, StreamFirstSights); err != nil {
 		return err
 	}
-	if m.GrenadeThrows, err = stream[GrenadeThrow](files, StreamGrenadeThrows, safe); err != nil {
+	if m.GrenadeThrows, err = readStream[GrenadeThrow](files, StreamGrenadeThrows); err != nil {
 		return err
 	}
-	if m.GrenadeDetonations, err = stream[GrenadeDetonate](files, StreamGrenadeDetonations, safe); err != nil {
+	if m.GrenadeDetonations, err = readStream[GrenadeDetonate](files, StreamGrenadeDetonations); err != nil {
 		return err
 	}
-	if m.BombActions, err = stream[BombAction](files, StreamBombActions, safe); err != nil {
+	if m.BombActions, err = readStream[BombAction](files, StreamBombActions); err != nil {
 		return err
 	}
-	if m.ItemPickups, err = stream[ItemPickup](files, StreamItemPickups, safe); err != nil {
+	if m.ItemPickups, err = readStream[ItemPickup](files, StreamItemPickups); err != nil {
 		return err
 	}
-	if m.ItemDrops, err = stream[ItemDrop](files, StreamItemDrops, safe); err != nil {
+	if m.ItemDrops, err = readStream[ItemDrop](files, StreamItemDrops); err != nil {
 		return err
 	}
-	if m.EquipChanges, err = stream[EquipChange](files, StreamEquipChanges, safe); err != nil {
+	if m.EquipChanges, err = readStream[EquipChange](files, StreamEquipChanges); err != nil {
 		return err
 	}
-	if m.ChatCommands, err = stream[ChatCommand](files, StreamChatCommands, safe); err != nil {
+	if m.ChatCommands, err = readStream[ChatCommand](files, StreamChatCommands); err != nil {
 		return err
 	}
-	if m.PlayerSamples, err = stream[PlayerSample](files, StreamPlayerSamples, safe); err != nil {
+	if m.PlayerSamples, err = readStream[PlayerSample](files, StreamPlayerSamples); err != nil {
 		return err
 	}
-	if m.ProjectileSamples, err = stream[ProjectileSample](files, StreamProjectileSamples, safe); err != nil {
+	if m.ProjectileSamples, err = readStream[ProjectileSample](files, StreamProjectileSamples); err != nil {
 		return err
 	}
 	// Added in schema 2.5.0: older archives have no inventory stream and
@@ -142,14 +144,14 @@ func decodeStreams(files map[string][]byte, m *Match, safe bool) error {
 	// streams in 2.5.0 (place ids) decode as 0 from older files because
 	// parquet-go fills struct fields absent from the file schema with their
 	// zero value.
-	if m.Inventory, err = stream[InventoryItem](files, StreamInventory, safe); err != nil {
+	if m.Inventory, err = readStream[InventoryItem](files, StreamInventory); err != nil {
 		return err
 	}
 	// Added in schema 2.6.0; nil from older archives, like Inventory.
-	if m.Infernos, err = stream[Inferno](files, StreamInfernos, safe); err != nil {
+	if m.Infernos, err = readStream[Inferno](files, StreamInfernos); err != nil {
 		return err
 	}
-	if m.InfernoFires, err = stream[InfernoFire](files, StreamInfernoFires, safe); err != nil {
+	if m.InfernoFires, err = readStream[InfernoFire](files, StreamInfernoFires); err != nil {
 		return err
 	}
 
@@ -171,11 +173,19 @@ func decodeHeader(files map[string][]byte, h *Header) error {
 	return nil
 }
 
-func readStream[T any](files map[string][]byte, name string) ([]T, error) {
+// readStream decodes the parquet file called name into rows of T. A missing or empty
+// entry gives nil rows.
+func readStream[T any](files map[string][]byte, name string) (rows []T, err error) {
 	data, ok := files[name]
 	if !ok || len(data) == 0 {
 		return nil, nil
 	}
+	// parquet-go panics on some damaged files.
+	defer func() {
+		if p := recover(); p != nil {
+			rows, err = nil, fmt.Errorf("parquet read %s: %v", name, p)
+		}
+	}()
 	pr := parquet.NewGenericReader[T](bytes.NewReader(data))
 	defer pr.Close()
 
@@ -183,7 +193,7 @@ func readStream[T any](files map[string][]byte, name string) ([]T, error) {
 	if n == 0 {
 		return nil, nil
 	}
-	rows := make([]T, n)
+	rows = make([]T, n)
 	read := 0
 	for read < int(n) {
 		nr, err := pr.Read(rows[read:])
@@ -196,18 +206,4 @@ func readStream[T any](files map[string][]byte, name string) ([]T, error) {
 		}
 	}
 	return rows[:read], nil
-}
-
-// stream is readStream, with the panics of the parquet library turned into
-// errors when safe is set.
-func stream[T any](files map[string][]byte, name string, safe bool) (rows []T, err error) {
-	if safe {
-		// parquet-go panics on some damaged files.
-		defer func() {
-			if p := recover(); p != nil {
-				rows, err = nil, fmt.Errorf("parquet read %s: %v", name, p)
-			}
-		}()
-	}
-	return readStream[T](files, name)
 }
