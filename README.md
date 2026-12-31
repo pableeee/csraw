@@ -66,18 +66,23 @@ of the archive's schema version being present.
 
 ## Using the module
 
-The module path (`github.com/pable/csraw`) is not where the repository is hosted, so it
-cannot be fetched by name. A consumer requires it and points at a checkout next to its
-own:
-
-```
-require github.com/pable/csraw v0.0.0
-
-replace github.com/pable/csraw => ../csraw
+```sh
+go get github.com/pableeee/csraw@latest
 ```
 
-The consumer then builds against whatever is checked out there. In CI, check this
-repository out next to the consumer before building.
+Versions are git tags (`v0.x.y`). A consumer stays on the version its `go.mod` names until
+it is updated on purpose. The version of the module is not the version of the format,
+which is `csraw.SchemaVersion`.
+
+To try a change of this module in a consumer before it has a tag, use a `go.work` file
+that is not committed, in the directory of the consumer:
+
+```sh
+go work init . ../csraw
+```
+
+Consumers from before the module had versions require `github.com/pable/csraw v0.0.0` and
+replace it with `../csraw`. That keeps working with a checkout of this repository.
 
 ## Development
 

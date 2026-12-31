@@ -1,4 +1,4 @@
-module github.com/pable/csraw
+module github.com/pableeee/csraw
 
 go 1.24.9
 
