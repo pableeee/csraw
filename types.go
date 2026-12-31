@@ -187,7 +187,9 @@ type Kill struct {
 	VictimFlashRemainingMS uint16 `parquet:"victim_flash_remaining_ms"`
 }
 
-// Damage is one row per player_hurt event.
+// Damage is one row per player_hurt event. The Pre and Post columns are the health
+// and armor right before and right after the hit. Before schema 2.8.0 they were too
+// high, usually by the damage of the hit itself; Pre - Post was right all along.
 type Damage struct {
 	Tick            int32   `parquet:"tick"`
 	Round           int16   `parquet:"round"`

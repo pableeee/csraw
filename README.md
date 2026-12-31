@@ -47,8 +47,7 @@ pos, err := csraw.Rows[position](a, csraw.StreamPlayerSamples)
   `a.Has(stream)` tells an absent stream from an empty one.
 - `Open` returns `csraw.ErrNoHeader` when the file is not an archive and a
   `*csraw.VersionError` when its `csraw_version` is not the one this package reads.
-- `Rows` and `Archive.Match` turn a damaged parquet stream into an error. `Read` keeps
-  its original behaviour and may panic on one.
+- `Read`, `Rows` and `Archive.Match` turn a damaged parquet stream into an error.
 - `Header.Weapon(id)`, `Header.Place(id)` and `Header.DemoSHA256()` resolve the ids and
   the hash stored in the header.
 

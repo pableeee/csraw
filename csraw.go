@@ -10,7 +10,7 @@ package csraw
 
 const (
 	Version       = 2
-	SchemaVersion = "2.7.0"
+	SchemaVersion = "2.8.0"
 )
 
 // Ext is the file suffix of an archive.
