@@ -122,7 +122,7 @@ Same directory as `.dem` (or `.csdem.gz`), same base name, `.csraw2.tar` extensi
 ```json
 {
   "csraw_version": 2,
-  "csraw_schema_version": "2.7.0",
+  "csraw_schema_version": "2.8.0",
   "cs2_protocol_version": 13992,
   "writer": "go-cs-metrics/converter v0.1.0",
   "writer_demoinfocs_version": "v4.x.y"
@@ -275,8 +275,8 @@ view angles int16 quantised to 1/100°; velocities int16 in u/s.
 | `weapon_id` | uint8 | |
 | `health_damage` | uint16 | |
 | `armor_damage` | uint16 | NEW vs v1 |
-| `pre_damage_hp`, `pre_damage_armor` | uint8 | NEW |
-| `post_damage_hp`, `post_damage_armor` | uint8 | NEW |
+| `pre_damage_hp`, `pre_damage_armor` | uint8 | right before the hit. See "Health around a hit" |
+| `post_damage_hp`, `post_damage_armor` | uint8 | right after the hit; 0 = the hit killed the victim (health) |
 | `hit_group` | uint8 enum | head/chest/stomach/leftarm/rightarm/leftleg/rightleg/neck/gear |
 | `is_utility` | bool | |
 | `attacker_pos_x`, `_y`, `_z` | int16 | NEW (v1 only had victim pos) |
@@ -284,6 +284,13 @@ view angles int16 quantised to 1/100°; velocities int16 in u/s.
 | `attacker_place_id`, `victim_place_id` | uint8 | 2.5.0 — index into `header.place_table`; 0 = unknown / world |
 | `projectile_id` | uint32 | 2.6.0 — the thrown grenade that caused this damage; joins `grenade_throws.projectile_id`. 0 = not grenade damage / no match |
 | `projectile_link` | uint8 enum | 2.6.0 — 0 = none, 1 = unique match, 2 = ambiguous (several plausible grenades, nearest recorded) |
+
+**Health around a hit (2.8.0).** `post_damage_hp` and `post_damage_armor` are the
+values the game's `player_hurt` event reports, and the `pre` columns add the damage
+taken to them. Earlier versions read them from the player entity, which usually had not
+been updated yet, so both were too high by the damage of the hit (a first hit of 1 read
+101 → 100). `pre − post` is the damage taken in every version; use the columns on their
+own only from 2.8.0 on.
 
 **Grenade link (2.6.0).** The engine's `player_hurt` event names the attacker
 and the weapon but carries no grenade or fire entity, so the link is a match,
@@ -672,6 +679,7 @@ already in the matching event stream (internal consistency).
 | 7 | done | **Schema 2.5.0** — fields analyses needed that previously required re-reading the raw `.dem`: Valve place names (`header.place_table` + `place_id` columns on kills, damages, grenade throws, player samples), `inventory.parquet` snapshots (freeze end / buy-time end / death / round end), exact killer/victim state on kills (`killer_hp`, `killer_flags`, `victim_flags`, `victim_active_weapon_id`, `victim_flash_remaining_ms`), `player_samples.money_spent_round`, player rank metadata in the header, and the previously-never-set flag bits 4/9/10/11. All additive: pre-2.5.0 archives decode with zero values / nil inventory, and the aggregator does not read any new field, so metrics are unchanged. Measured on a real demo: archive ≈ +6% (mostly `player_samples.place_id` + `money_spent_round`) |
 | 8 | done | **Schema 2.6.0** — utility detail: `is_in_smoke` / `is_in_flames` flag bits and `flashes.victim_through_smoke` populated (geometric, calibrated), `damages.projectile_id` + `projectile_link` tie HE/burn/impact damage to the individual throw, and `infernos.parquet` + `inferno_fires.parquet` record where each fire burned and for how long. All additive; the aggregator reads none of it, so metrics are unchanged. Archive ≈ +0.4% |
 | 9 | done | **Schema 2.7.0** — `weapon_id` 0 is reserved for "unknown". Earlier versions also gave id 0 to the first weapon seen, so unattributed damage was read as that weapon. No column changes; older archives keep the ambiguity until re-converted |
+| 10 | done | **Schema 2.8.0** — `pre_damage_*` and `post_damage_*` in `damages` hold the values around the hit; before, both held values that were too high. No column changes and the same `pre − post`; older archives keep the old values until re-converted |
 
 ---
 
