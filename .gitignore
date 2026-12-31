@@ -1,0 +1,19 @@
+# Local Claude Code settings (may contain personal paths)
+.claude/
+
+# Real archives and demos never belong in this repository: tests are synthetic.
+*.csraw2.tar
+*.csdem.gz
+*.dem
+*.parquet
+
+# Go
+*.test
+*.out
+
+# Environment / secrets
+.env
+*.env
+
+# OS
+.DS_Store
