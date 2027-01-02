@@ -12,6 +12,14 @@
 > with the types, the reader and the writer. Archives are written by
 > `go-cs-metrics convert`; paths below such as `internal/parserv2`,
 > `internal/csraw2bridge` or `cmd/...` are in go-cs-metrics.
+>
+> **Specified but not written yet.** The converter does not fill these parts, so a reader
+> cannot rely on them (checked with schema 2.9.0):
+>
+> - the event-window track of `player_samples` and the dense projectile sampling: every row
+>   has `density_tier = 0`, although `header.sampling` names the event window;
+> - `item_drops`: the stream is there, with no rows;
+> - `cs2_protocol_version` and `writer_demoinfocs_version` in the header.
 
 ---
 
@@ -127,8 +135,8 @@ Same directory as `.dem` (or `.csdem.gz`), same base name, `.csraw2.tar` extensi
   "csraw_version": 2,
   "csraw_schema_version": "2.9.0",
   "cs2_protocol_version": 13992,
-  "writer": "go-cs-metrics/converter v0.1.0",
-  "writer_demoinfocs_version": "v4.x.y"
+  "writer": "go-cs-metrics/parserv2",
+  "writer_demoinfocs_version": "v5.x.y"
 }
 ```
 
@@ -155,7 +163,7 @@ Match-level metadata. Small; fully read into memory at aggregator start.
 ```json
 {
   "csraw_version": 2,
-  "csraw_schema_version": "2.2.0",
+  "csraw_schema_version": "2.9.0",
   "cs2_protocol_version": 13992,
 
   "demo_hash": "sha256:…",          // full SHA-256 of original .dem
@@ -636,7 +644,7 @@ On kill rows both flags use the smoke/fire state of the previous frame.
 - Every player, every 4 ticks (16 Hz at 64 tickrate), throughout the entire match including freeze-time and warmup-end.
 - Dead players: emit one row at death tick, then suppress until respawn (next round).
 
-**Event-window track:**
+**Event-window track** (not written yet, see the note at the top):
 - For every event row across all event streams that involves a player (any of `killer_slot`, `victim_slot`, `attacker_slot`, `shooter_slot`, `observer_slot`, `enemy_slot`, `thrower_slot`, `player_slot`):
   - Emit a row for that player at every tick in `[event.tick - 32, event.tick + 32]`.
 - `sounds` opens no window: its rows are so many that the whole match would be sampled densely.
@@ -682,8 +690,8 @@ In-flight grenades and bomb state.
 | `defuse_progress_pct` | uint8 | nullable; bomb only |
 
 Sampled at `header.sampling.projectile_hz` (default 32 Hz, i.e. every 2 ticks)
-while a projectile is active, plus dense (every tick) within the same event
-windows as `player_samples`.
+while a projectile is active. Dense sampling (every tick) within the same event
+windows as `player_samples` is specified but not written yet.
 
 Estimated: ~5,000 rows, ~150 KB raw, **~30 KB** Parquet+zstd.
 
@@ -702,8 +710,8 @@ Estimated: ~5,000 rows, ~150 KB raw, **~30 KB** Parquet+zstd.
 | `sounds.parquet` + `sound_names.parquet` (2.9.0) | ~200 KB |
 | **Per-match total** | **~2.05 MB** |
 
-Across ~1,000 pro demos: ~2 GB total. To be verified against real data once
-the converter (Slice 3) is wired up.
+Across ~1,000 pro demos: ~2 GB total. These are estimates from before the
+converter existed; slice 3 below has a measured size.
 
 ---
 
@@ -718,7 +726,8 @@ the converter (Slice 3) is wired up.
    a new column with a clearer name and deprecating the old one.
 4. **Header `sampling` block is authoritative.** A reader doing a metric that
    needs >`baseline_hz` resolution must check `event_window_hz` and the relevant
-   event streams are present.
+   event streams are present. Until the event window is written, check `density_tier`
+   too: the header names the window in archives that do not have it.
 
 ---
 
