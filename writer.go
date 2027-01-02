@@ -81,6 +81,12 @@ func Write(w io.Writer, m *Match) error {
 	if err := writeStream(tw, StreamInfernoFires, m.InfernoFires); err != nil {
 		return err
 	}
+	if err := writeStream(tw, StreamSounds, m.Sounds); err != nil {
+		return err
+	}
+	if err := writeStream(tw, StreamSoundNames, m.SoundNames); err != nil {
+		return err
+	}
 
 	return tw.Close()
 }

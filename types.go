@@ -47,6 +47,12 @@ type Header struct {
 	// "no place" and never appears as a key. Absent on archives older than
 	// schema 2.5.0, where every place_id column reads as 0. (Schema 2.5.0)
 	PlaceTable map[string]string `json:"place_table,omitempty"`
+
+	// SoundsRecorded says that the writer filled the sounds stream from the
+	// recording. False on archives older than schema 2.9.0 and when the
+	// writer was told to leave sounds out: the stream then has no rows, which
+	// means "not recorded", not "nothing was heard". (Schema 2.9.0)
+	SoundsRecorded bool `json:"sounds_recorded,omitempty"`
 }
 
 // Weapon resolves a weapon_id to its name, "" when the table does not list
@@ -481,6 +487,37 @@ type InfernoFire struct {
 	PosZ      int16  `parquet:"pos_z"`
 }
 
+// Sound is one row per positional sound the recording carries: a step, a
+// jump or landing, a reload stage, a zoom, a pickup, a grenade bounce, a
+// door, and so on. Shots are not repeated here (WeaponFire has them), and
+// voice lines, ambience, music and interface sounds are left out.
+//
+// SoundHash is the 32-bit hash of the sound's name as the recording carries
+// it; SoundName resolves it where the writer knew the name. Pos is where the
+// sound was emitted, in the units of PlayerSample. PlayerSlot is the player
+// who made it, SoundNoPlayer (-1) when it was not a player. How far a sound
+// carries is not stored: that depends on the game's sound definitions and is
+// left to the reader. The stream is absent on archives older than schema
+// 2.9.0; see Header.SoundsRecorded. (Schema 2.9.0)
+type Sound struct {
+	Tick       int32  `parquet:"tick"`
+	Round      int16  `parquet:"round"`
+	SoundHash  uint32 `parquet:"sound_hash"`
+	PlayerSlot int8   `parquet:"player_slot"` // -1 (SoundNoPlayer) = not a player
+	PosX       int16  `parquet:"pos_x"`
+	PosY       int16  `parquet:"pos_y"`
+	PosZ       int16  `parquet:"pos_z"`
+	Source     uint8  `parquet:"source"` // SoundSource* enum
+}
+
+// SoundName gives the name of one SoundHash of the sounds stream, e.g.
+// "Weapon_AK47.Clipout". One row per hash the writer could name; a hash
+// without a row is a sound the writer did not know. (Schema 2.9.0)
+type SoundName struct {
+	SoundHash uint32 `parquet:"sound_hash"`
+	Name      string `parquet:"name"`
+}
+
 // Match aggregates everything that goes into one .csraw2.tar archive.
 // All slices may be nil/empty; the writer still emits a parquet file with
 // the schema for each stream so readers always see a consistent layout.
@@ -503,4 +540,15 @@ type Match struct {
 	Inventory          []InventoryItem // schema 2.5.0; nil on older archives
 	Infernos           []Inferno       // schema 2.6.0; nil on older archives
 	InfernoFires       []InfernoFire   // schema 2.6.0; nil on older archives
+	Sounds             []Sound         // schema 2.9.0; nil on older archives
+	SoundNames         []SoundName     // schema 2.9.0; nil on older archives
+}
+
+// SoundNameTable returns the names of the sounds stream by hash.
+func (m *Match) SoundNameTable() map[uint32]string {
+	t := make(map[uint32]string, len(m.SoundNames))
+	for _, n := range m.SoundNames {
+		t[n.SoundHash] = n.Name
+	}
+	return t
 }
