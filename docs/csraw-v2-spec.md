@@ -54,7 +54,8 @@ while keeping total archive size in the low-GB range.
 ## Non-goals
 
 - Bit-exact reconstruction of the `.dem` byte stream.
-- Replay rendering (animation poses, particle state, sounds, voice).
+- Replay rendering (animation poses, particle state, audio, voice). The sounds
+  stream says which sound was started where and when, not what it sounds like.
 - Anti-cheat / replay-protection invariants.
 - Network-layer replay (server messages, command queue).
 
@@ -86,7 +87,9 @@ the-mongolz-vs-natus-vincere-m1-inferno.csraw2.tar
 ├── projectile_samples.parquet   # in-flight grenades + bomb state
 ├── inventory.parquet            # per-player inventory snapshots (schema 2.5.0; absent in older archives)
 ├── infernos.parquet             # one row per molotov/incendiary fire (schema 2.6.0; absent in older archives)
-└── inferno_fires.parquet        # one row per flame of each fire (schema 2.6.0; absent in older archives)
+├── inferno_fires.parquet        # one row per flame of each fire (schema 2.6.0; absent in older archives)
+├── sounds.parquet               # one row per positional sound of the recording (schema 2.9.0; absent in older archives)
+└── sound_names.parquet          # name of each sound hash the writer knew (schema 2.9.0; absent in older archives)
 ```
 
 One file per event type instead of a single tagged-union table — keeps each
@@ -122,7 +125,7 @@ Same directory as `.dem` (or `.csdem.gz`), same base name, `.csraw2.tar` extensi
 ```json
 {
   "csraw_version": 2,
-  "csraw_schema_version": "2.8.0",
+  "csraw_schema_version": "2.9.0",
   "cs2_protocol_version": 13992,
   "writer": "go-cs-metrics/converter v0.1.0",
   "writer_demoinfocs_version": "v4.x.y"
@@ -220,8 +223,9 @@ Match-level metadata. Small; fully read into memory at aggregator start.
     "1": "TSpawn",                  // (pawn m_szLastPlaceName). Id 0 is reserved
     "2": "BombsiteA",               // for "unknown" and never appears as a key.
     "…": "…"                        // Absent on pre-2.5.0 archives.
-  }
-}
+  },
+  "sounds_recorded": true           // schema 2.9.0: the sounds stream was filled from the
+}                                   // recording. Missing = not recorded (see `sounds.parquet`).
 ```
 
 `place_table` names are the engine's nav-area place names: the last named
@@ -408,6 +412,75 @@ The burning area at tick `t` is the flames with `tick <= t < end_tick`, each
 reaching about 70 u horizontally (see "Smoke and fire geometry"). Cost:
 about 15 KB per match, +0.4% archive size.
 
+### `sounds.parquet` / `sound_names.parquet` (schema 2.9.0)
+
+What the players could hear. A recording carries every sound the server
+starts, with the tick, the place and the name of the sound; before 2.9.0 the
+archive kept none of them, and a reader could only guess a step from the
+movement of a player.
+
+`sounds.parquet`, one row per sound:
+
+| Column | Type | Notes |
+|---|---|---|
+| `tick` | int32 | tick the sound started |
+| `round` | int16 | 1-indexed; 0 before the first round |
+| `sound_hash` | uint32 | hash of the sound's name, as the recording carries it (see below) |
+| `player_slot` | int8 | the player who made the sound; -1 = not a player |
+| `pos_x`, `pos_y`, `pos_z` | int16 | where it was emitted, Hammer units, rounded like `player_samples` |
+| `source` | uint8 enum | `0=sound_event` (a sound event started by the server), `1=weapon_sound` (a weapon sound message: reload stages, grenade pin, inspect) |
+
+`sound_names.parquet`, one row per hash the writer could name:
+
+| Column | Type | Notes |
+|---|---|---|
+| `sound_hash` | uint32 | |
+| `name` | string | the game's name of the sound, e.g. `Weapon_AK47.Clipout` |
+
+- **The hash.** The game names a sound (`<Group>.<Sound>`) and sends the
+  32-bit MurmurHash2 of the lowercase name with seed `0x53524332`. The
+  recording carries only the hash for sound events and the name in text for
+  weapon sounds; the writer stores the hash for both (computing it for the
+  second) so that one column is the key. A hash with no row in
+  `sound_names` is a sound the writer did not know: a reader that has the
+  game's sound definitions can still name it by hashing their names.
+- **`player_slot`.** The player whose pawn the recording names as the source
+  of the sound, or who carries the weapon that made it. -1 for everything
+  else: a door, a weapon or grenade on the ground or in flight, a chicken.
+  The recording names the world as the source of some sounds a player
+  causes (planting and defusing, a bullet hitting a wall); those are -1
+  too, and the event streams say who did it.
+- **What is stored.** Every sound that has a place in the world: steps,
+  ladder steps, jumps and landings, weapon handling (draw, reload stages,
+  zoom, fire-mode switch, inspect), pickups and armor, knife, grenade pin,
+  throw, bounce and detonation, bomb, doors and other map objects, objects
+  and weapons falling to the ground, damage and death.
+- **What is left out.**
+  - Shots. `weapon_fires` has one row per shot with more detail; the
+    recording's own shot message is not repeated here.
+  - Character voice lines, ambience, music and interface sounds: they say
+    nothing about where a player is or what a player does, and voice lines
+    depend on the cosmetic agent a player wears.
+  - Sounds without a place (played to one client, or to everyone alike).
+  - Voice chat is not a sound event and is never stored.
+- **Who heard it is not stored**, and neither is how far a sound carries. The
+  recording does not say who received a sound. The distance at which a sound
+  fades out is in the game's sound definitions, changes between game builds,
+  and a wall lowers the volume without cutting it; a reader that needs
+  "audible to" applies its own distance model to `pos_*` and the positions in
+  `player_samples`.
+- **Recorded or not.** `header.sounds_recorded` is true when the writer filled
+  the stream from the recording. On an archive older than 2.9.0 the two
+  streams are absent and the key is missing; a 2.9.0 writer that was told to
+  leave sounds out writes both streams empty and no key. In both cases no
+  row means "not recorded", not "silence".
+- **Order.** Rows are in the order of the recording: by tick, and within a
+  tick in the order the server sent them.
+
+Sizes measured on a small set of matchmaking matches of different lengths:
+tens of thousands of rows, about 8 bytes a row after compression, an archive
+about 5 % larger. `sound_names` holds about 200 names, under 3 KB.
+
 ### `bomb_actions.parquet`
 
 `action` enum: 1=plant_begin, 2=plant_complete, 3=defuse_begin,
@@ -566,6 +639,7 @@ On kill rows both flags use the smoke/fire state of the previous frame.
 **Event-window track:**
 - For every event row across all event streams that involves a player (any of `killer_slot`, `victim_slot`, `attacker_slot`, `shooter_slot`, `observer_slot`, `enemy_slot`, `thrower_slot`, `player_slot`):
   - Emit a row for that player at every tick in `[event.tick - 32, event.tick + 32]`.
+- `sounds` opens no window: its rows are so many that the whole match would be sampled densely.
 - Deduplicate against baseline rows at the same `(tick, player_slot)` (event-window wins; `density_tier=1`).
 
 **Quantization:**
@@ -625,7 +699,8 @@ Estimated: ~5,000 rows, ~150 KB raw, **~30 KB** Parquet+zstd.
 | All event parquets combined | ~200 KB |
 | `player_samples.parquet` | ~1.6 MB |
 | `projectile_samples.parquet` | ~30 KB |
-| **Per-match total** | **~1.85 MB** |
+| `sounds.parquet` + `sound_names.parquet` (2.9.0) | ~200 KB |
+| **Per-match total** | **~2.05 MB** |
 
 Across ~1,000 pro demos: ~2 GB total. To be verified against real data once
 the converter (Slice 3) is wired up.
@@ -680,6 +755,7 @@ already in the matching event stream (internal consistency).
 | 8 | done | **Schema 2.6.0** — utility detail: `is_in_smoke` / `is_in_flames` flag bits and `flashes.victim_through_smoke` populated (geometric, calibrated), `damages.projectile_id` + `projectile_link` tie HE/burn/impact damage to the individual throw, and `infernos.parquet` + `inferno_fires.parquet` record where each fire burned and for how long. All additive; the aggregator reads none of it, so metrics are unchanged. Archive ≈ +0.4% |
 | 9 | done | **Schema 2.7.0** — `weapon_id` 0 is reserved for "unknown". Earlier versions also gave id 0 to the first weapon seen, so unattributed damage was read as that weapon. No column changes; older archives keep the ambiguity until re-converted |
 | 10 | done | **Schema 2.8.0** — `pre_damage_*` and `post_damage_*` in `damages` hold the values around the hit; before, both held values that were too high. No column changes and the same `pre − post`; older archives keep the old values until re-converted |
+| 11 | done | **Schema 2.9.0** — `sounds.parquet` and `sound_names.parquet`: every positional sound of the recording with tick, place, emitting player and name hash, and `header.sounds_recorded`. Additive; older archives have neither stream until re-converted |
 
 ---
 

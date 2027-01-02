@@ -162,3 +162,139 @@ func TestV25ReaderIgnoresProjectileLink(t *testing.T) {
 		t.Errorf("legacy read mismatch: %+v", got)
 	}
 }
+
+// TestReadPre29Archive checks that a 2.8.0 archive (no sound streams, no
+// sounds_recorded in the header) decodes with the new fields nil / false,
+// and that Has tells the missing stream from an empty one.
+func TestReadPre29Archive(t *testing.T) {
+	h := minimalHeader()
+	h.CSRawSchemaVersion = "2.8.0"
+	h.SoundsRecorded = false
+	hb, err := json.Marshal(&h)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bytes.Contains(hb, []byte("sounds_recorded")) {
+		t.Fatalf("a header without recorded sounds must not carry the key: %s", hb)
+	}
+	var buf bytes.Buffer
+	tw := tar.NewWriter(&buf)
+	if err := writeFile(tw, HeaderName, hb); err != nil {
+		t.Fatal(err)
+	}
+	if err := writeStream(tw, StreamKills, newSyntheticMatch().Kills); err != nil {
+		t.Fatal(err)
+	}
+	if err := tw.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	m, err := Read(bytes.NewReader(buf.Bytes()))
+	if err != nil {
+		t.Fatalf("read 2.8.0 archive: %v", err)
+	}
+	if len(m.Kills) != 1 {
+		t.Fatalf("kills: want 1, got %d", len(m.Kills))
+	}
+	if m.Sounds != nil || m.SoundNames != nil || m.Header.SoundsRecorded {
+		t.Errorf("sounds on old archive: want nil/nil/false, got %d/%d/%v", len(m.Sounds), len(m.SoundNames), m.Header.SoundsRecorded)
+	}
+	if len(m.SoundNameTable()) != 0 {
+		t.Errorf("sound name table on old archive: want empty")
+	}
+
+	a, err := Open(bytes.NewReader(buf.Bytes()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a.Has(StreamSounds) || a.Has(StreamSoundNames) {
+		t.Error("old archive: Has reports a sound stream")
+	}
+
+	// A current archive whose writer recorded no sounds has the streams,
+	// empty, and the header says they were not recorded.
+	cur := &Match{Header: minimalHeader()}
+	cur.Header.SoundsRecorded = false
+	var cbuf bytes.Buffer
+	if err := Write(&cbuf, cur); err != nil {
+		t.Fatal(err)
+	}
+	ca, err := Open(bytes.NewReader(cbuf.Bytes()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !ca.Has(StreamSounds) || !ca.Has(StreamSoundNames) || ca.Header.SoundsRecorded {
+		t.Errorf("current archive without sounds: Has=%v/%v recorded=%v", ca.Has(StreamSounds), ca.Has(StreamSoundNames), ca.Header.SoundsRecorded)
+	}
+}
+
+// headerV28 is part of the header layout of schema 2.8.0, which does not know
+// the sounds_recorded key.
+type headerV28 struct {
+	CSRawVersion       int               `json:"csraw_version"`
+	CSRawSchemaVersion string            `json:"csraw_schema_version"`
+	Map                string            `json:"map"`
+	WeaponTable        map[string]string `json:"weapon_table"`
+}
+
+// TestV28ReaderIgnoresSounds: a reader built against schema 2.8.0 reads a
+// 2.9.0 archive. The unknown tar members and the unknown header key do not
+// get in its way, and the streams it knows are the same.
+func TestV28ReaderIgnoresSounds(t *testing.T) {
+	src := newSyntheticMatch()
+	var buf bytes.Buffer
+	if err := Write(&buf, src); err != nil {
+		t.Fatal(err)
+	}
+
+	known := map[string]bool{StreamKills: true, StreamPlayerSamples: true}
+	files, err := readArchive(bytes.NewReader(buf.Bytes()), known)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := files[StreamSounds]; ok {
+		t.Fatal("the old reader buffered a stream it does not know")
+	}
+	var h headerV28
+	if err := json.Unmarshal(files[HeaderName], &h); err != nil {
+		t.Fatalf("old header layout: %v", err)
+	}
+	if h.CSRawVersion != Version || h.Map != src.Header.Map {
+		t.Errorf("old header layout: %+v", h)
+	}
+	kills, err := readStream[Kill](files, StreamKills)
+	if err != nil || len(kills) != len(src.Kills) || kills[0] != src.Kills[0] {
+		t.Errorf("kills through the old reader: %v %+v", err, kills)
+	}
+}
+
+// TestSoundColumns pins the column names of the sound streams: scripts read
+// them by name.
+func TestSoundColumns(t *testing.T) {
+	want := map[string][]string{
+		StreamSounds:     {"tick", "round", "sound_hash", "player_slot", "pos_x", "pos_y", "pos_z", "source"},
+		StreamSoundNames: {"sound_hash", "name"},
+	}
+	got := map[string][]string{}
+	for _, f := range parquet.SchemaOf(Sound{}).Fields() {
+		got[StreamSounds] = append(got[StreamSounds], f.Name())
+	}
+	for _, f := range parquet.SchemaOf(SoundName{}).Fields() {
+		got[StreamSoundNames] = append(got[StreamSoundNames], f.Name())
+	}
+	for name, cols := range want {
+		if len(got[name]) != len(cols) {
+			t.Fatalf("%s: columns %v, want %v", name, got[name], cols)
+		}
+		for i := range cols {
+			if got[name][i] != cols[i] {
+				t.Errorf("%s: column %d is %q, want %q", name, i, got[name][i], cols[i])
+			}
+		}
+	}
+	// "Not a player" is negative, as in every other stream where the player
+	// can be missing: a filter on player_slot >= 0 keeps the players.
+	if SoundNoPlayer >= 0 {
+		t.Errorf("SoundNoPlayer is %d, want a negative slot", SoundNoPlayer)
+	}
+}

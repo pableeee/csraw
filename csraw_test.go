@@ -43,6 +43,8 @@ func TestRoundTrip(t *testing.T) {
 	checkSlice(t, "inventory", src.Inventory, got.Inventory)
 	checkSlice(t, "infernos", src.Infernos, got.Infernos)
 	checkSlice(t, "inferno_fires", src.InfernoFires, got.InfernoFires)
+	checkSlice(t, "sounds", src.Sounds, got.Sounds)
+	checkSlice(t, "sound_names", src.SoundNames, got.SoundNames)
 }
 
 // TestEmptyStreams confirms that a Match with no event rows still writes
@@ -122,8 +124,9 @@ func minimalHeader() Header {
 			{N: 1, StartTick: 100, FreezeEndTick: 200, EndTick: 1000,
 				Winner: "T", CTScoreAfter: 0, TScoreAfter: 1, Phase: "regulation"},
 		},
-		WeaponTable: map[string]string{"0": "knife", "1": "glock", "7": "ak47"},
-		PlaceTable:  map[string]string{"1": "TSpawn", "2": "BombsiteA"},
+		WeaponTable:    map[string]string{"0": "knife", "1": "glock", "7": "ak47"},
+		PlaceTable:     map[string]string{"1": "TSpawn", "2": "BombsiteA"},
+		SoundsRecorded: true,
 	}
 }
 
@@ -235,6 +238,15 @@ func newSyntheticMatch() *Match {
 		InfernoFires: []InfernoFire{
 			{Tick: 500, Round: 1, InfernoID: 1, EndTick: 950, PosX: 300, PosY: -400, PosZ: 10},
 			{Tick: 503, Round: 1, InfernoID: 1, EndTick: 700, PosX: 340, PosY: -390, PosZ: 8},
+		},
+		Sounds: []Sound{
+			{Tick: 310, Round: 1, SoundHash: 0x1234abcd, PlayerSlot: 0, PosX: 100, PosY: -200, PosZ: 64, Source: SoundSourceEvent},
+			{Tick: 322, Round: 1, SoundHash: 0x0badf00d, PlayerSlot: 1, PosX: 500, PosY: 12, PosZ: -30, Source: SoundSourceWeapon},
+			{Tick: 400, Round: 1, SoundHash: 0xfeedbeef, PlayerSlot: SoundNoPlayer, PosX: -40, PosY: 900, PosZ: 0, Source: SoundSourceEvent},
+		},
+		SoundNames: []SoundName{
+			{SoundHash: 0x1234abcd, Name: "Example.StepLeft"},
+			{SoundHash: 0x0badf00d, Name: "Weapon_Example.Clipout"},
 		},
 	}
 }

@@ -10,7 +10,7 @@ package csraw
 
 const (
 	Version       = 2
-	SchemaVersion = "2.8.0"
+	SchemaVersion = "2.9.0"
 )
 
 // Ext is the file suffix of an archive.
@@ -47,6 +47,8 @@ const (
 	StreamInventory          = "inventory.parquet"     // schema 2.5.0; absent in older archives
 	StreamInfernos           = "infernos.parquet"      // schema 2.6.0; absent in older archives
 	StreamInfernoFires       = "inferno_fires.parquet" // schema 2.6.0; absent in older archives
+	StreamSounds             = "sounds.parquet"        // schema 2.9.0; absent in older archives
+	StreamSoundNames         = "sound_names.parquet"   // schema 2.9.0; absent in older archives
 )
 
 // Grenade type enum, used by GrenadeThrow / GrenadeDetonate / ProjectileSample.
@@ -149,3 +151,15 @@ const (
 	DensityBaseline    uint8 = 0
 	DensityEventWindow uint8 = 1
 )
+
+// Sound.Source enum: the kind of message of the recording a sound row was
+// taken from. (Schema 2.9.0)
+const (
+	SoundSourceEvent  uint8 = 0 // a sound event started by the server
+	SoundSourceWeapon uint8 = 1 // a weapon sound (reload stages, grenade pin, inspect)
+)
+
+// SoundNoPlayer is the Sound.PlayerSlot of a sound that no player of the
+// header made: an object of the map, a weapon on the ground, a grenade in
+// flight, or a source the writer could not tie to a player. (Schema 2.9.0)
+const SoundNoPlayer int8 = -1

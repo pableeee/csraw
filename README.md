@@ -7,7 +7,7 @@ A `.csraw2.tar` archive is one match: a tar holding `header.json` (match metadat
 players, rounds, the weapon and place tables) plus one zstd-compressed parquet file per
 event stream (kills, damages, weapon fires, flashes, grenades, bomb actions, items,
 player samples at 16 Hz and denser around events, projectile samples, inventories,
-fires). The format version is data in the header (`csraw_version`, currently 2, and the
+fires, and the positional sounds of the recording). The format version is data in the header (`csraw_version`, currently 2, and the
 schema version `csraw_schema_version`); this module carries no number in its name.
 
 - Specification: [`docs/csraw-v2-spec.md`](docs/csraw-v2-spec.md)

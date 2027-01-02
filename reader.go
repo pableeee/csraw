@@ -154,6 +154,13 @@ func decodeStreams(files map[string][]byte, m *Match) error {
 	if m.InfernoFires, err = readStream[InfernoFire](files, StreamInfernoFires); err != nil {
 		return err
 	}
+	// Added in schema 2.9.0; nil from older archives.
+	if m.Sounds, err = readStream[Sound](files, StreamSounds); err != nil {
+		return err
+	}
+	if m.SoundNames, err = readStream[SoundName](files, StreamSoundNames); err != nil {
+		return err
+	}
 
 	return nil
 }
