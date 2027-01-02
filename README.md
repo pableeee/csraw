@@ -6,14 +6,15 @@ the Go package that reads and writes it.
 A `.csraw2.tar` archive is one match: a tar holding `header.json` (match metadata,
 players, rounds, the weapon and place tables) plus one zstd-compressed parquet file per
 event stream (kills, damages, weapon fires, flashes, grenades, bomb actions, items,
-player samples at 16 Hz and denser around events, projectile samples, inventories,
-fires, and the positional sounds of the recording). The format version is data in the header (`csraw_version`, currently 2, and the
-schema version `csraw_schema_version`); this module carries no number in its name.
+player samples at 16 Hz, projectile samples, inventories, fires, and the positional
+sounds of the recording). The format version is data in the header (`csraw_version`,
+currently 2, and the schema version `csraw_schema_version`, currently 2.9.0); this module
+carries no number in its name.
 
 - Specification: [`docs/csraw-v2-spec.md`](docs/csraw-v2-spec.md)
 - Types: `types.go` (header and one row type per stream), constants in `csraw.go`
 
-Archives are written by `go-cs-metrics convert`. This repository does not parse demos.
+Archives are written by [`go-cs-metrics convert`](https://github.com/pableeee/go-cs-metrics). This repository does not parse demos.
 
 ## Reading
 
@@ -53,6 +54,27 @@ pos, err := csraw.Rows[position](a, csraw.StreamPlayerSamples)
 
 A narrower row type saves memory for the rows that are kept, not decoding time: measured
 on real archives, decoding `player_samples` into 9 columns takes as long as into all 27.
+
+## Older archives
+
+This package reads every `.csraw2.tar`, whatever its schema version: there is nothing to
+migrate. What an old archive does not hold reads as 0 or nil, so **0 and nil mean "not
+recorded"**, never "none". When the difference matters, compare
+`Header.CSRawSchemaVersion`:
+
+| Schema | Added or corrected |
+|---|---|
+| 2.5.0 | Place names, `inventory`, exact state of killer and victim on kills, bomb carrier flag, money spent, ranks |
+| 2.6.0 | `infernos` and `inferno_fires`, `damages.projectile_id`, in-smoke and in-flames flags |
+| 2.7.0 | Weapon id 0 means "unknown"; before, the first weapon of the match also had it |
+| 2.8.0 | `pre_damage_*` and `post_damage_*` hold the values around the hit; before, both were too high, by the same amount |
+| 2.9.0 | `sounds`, `sound_names`, `Header.SoundsRecorded` |
+
+To fill what is missing, convert the original `.dem` again; an archive cannot be upgraded
+in place. The guide of go-cs-metrics says [when that is worth it and
+how](https://github.com/pableeee/go-cs-metrics/blob/master/docs/upgrading-archives.md).
+
+`.csdem.gz` files are a different, earlier format. This package does not read them.
 
 ## Writing
 
